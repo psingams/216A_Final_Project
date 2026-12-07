@@ -66,6 +66,8 @@ set_max_fanout 16 [current_design]
 #------------------------------------------------------------------------------
 # 4. Synthesis: high effort, then an incremental optimization pass
 #------------------------------------------------------------------------------
+set_db lp_insert_clock_gating true
+set_db design_power_effort    high    
 set_db syn_generic_effort   high
 set_db syn_map_effort       high
 set_db syn_opt_effort       high
