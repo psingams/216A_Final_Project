@@ -19,8 +19,8 @@ set LIB_PATH /w/apps4/Synopsys/TSMC/CAD_TSMC-16-ADFP-FFC_Muse/Executable_Package
 set LIB_SLOW [file join $LIB_PATH N16ADFP_StdCellss0p72v125c.lib]
 set LIB_FAST [file join $LIB_PATH N16ADFP_StdCellff0p88vm40c.lib]
 set LIB_TYPICAL [file join $LIB_PATH N16ADFP_StdCelltt0p8v25c.lib]
-set SELECTED_LIB $LIB_SLOW
-set CORNER_NOTE "SS, 0.72 V, 125 C"
+set SELECTED_LIB $LIB_TYPICAL
+set CORNER_NOTE "TT, 0.80 V, 25 C"
 # SS and FF are defined for additional corner analysis; this is a single-corner run.
 if {![file isfile $SELECTED_LIB]} {error "Library not found: $SELECTED_LIB"}
 # This PDK needs sequential phase mapping for async preset/reset compatibility.
@@ -29,9 +29,6 @@ if {![file isfile $SELECTED_LIB]} {error "Library not found: $SELECTED_LIB"}
 set_db lbr_seq_in_out_phase_opto true
 set_db init_lib_search_path $LIB_PATH
 set_db library [list $SELECTED_LIB]
-
-set OP_COND [get_db / .active_operating_conditions]
-set_db $OP_COND .voltage 0.80
 
 #------------------------------------------------------------------------------
 # 2. Read Verilog-2001 from this directory and elaborate
@@ -152,10 +149,10 @@ close $report
 #------------------------------------------------------------------------------
 # 5. Baseline synthesis: normal medium effort, hierarchy preserved
 #------------------------------------------------------------------------------
-set_db syn_generic_effort medium
-set_db syn_map_effort medium
-set_db syn_opt_effort medium
-set_db leakage_power_effort medium
+set_db syn_generic_effort low
+set_db syn_map_effort low
+set_db syn_opt_effort low
+set_db leakage_power_effort low
 syn_generic
 syn_map
 syn_opt
