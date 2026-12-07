@@ -1,0 +1,71 @@
+##################
+# Synopsys setup #
+##################
+
+source /w/apps4/Synopsys/cc/V-2023.12-SP2-3/SETUP source /w/apps4/Synopsys/fm/V-2023.12-SP4/SETUP 
+source /w/apps4/Synopsys/icc2/V-2023.12-SP4/SETUP source /w/apps4/Synopsys/idq/V-2023.12-SP4/SETUP 
+source /w/apps4/Synopsys/nt/V-2023.12-SP4/SETUP source /w/apps4/Synopsys/prime/V-2023.12-SP4/SETUP 
+source /w/apps4/Synopsys/raphael_fx/V-2024.03/SETUP source /w/apps4/Synopsys/sentaurus/current/SETUP 
+source /w/apps4/Synopsys/txs/V-2023.12-SP4/SETUP source /w/apps4/Synopsys/wv/V-2023.12-SP2-1/SETUP 
+source /w/apps4/Synopsys/esp/V-2023.12-SP5/SETUP source /w/apps4/Synopsys/hsim/V-2023.12-SP2/SETUP 
+source /w/apps4/Synopsys/icvalidator/V-2023.12-SP4-1/SETUP source /w/apps4/Synopsys/pcm_studio/V-2024.03/SETUP 
+source /w/apps4/Synopsys/starrc/V-2023.12-SP3/SETUP source /w/apps4/Synopsys/verdi/V-2023.12-SP2/SETUP 
+export SYNOPSYS=/usr/apps/Synopsys 
+export SNPSLMD_LICENSE_FILE=1784@lm-synopsys.seas.ucla.edu
+export PATH=/usr/apps/Synopsys/primeHSPICE/W-2024.09-SP1-2/hspice/linux64:/usr/apps/Synopsys/primeHSPICE/W-2024.09-SP1-2/hspice/bin:/usr/apps/Synopsys/primeHSPICE/W-2024.09-SP1-2/hspice/cdpl/bin:$PATH
+
+#################
+# Cadence setup #
+#################
+
+# Cadence: Custom analog, mixed-signal
+# ------------------------------------
+export CDSHOME=/w/apps3/Cadence/IC231
+source /w/apps4/Cadence/IC231/SETUP
+source /w/apps4/Cadence/SPECTRE231/SETUP
+source /w/apps4/Cadence/LIBERATE231/SETUP
+
+# Cadence: Core digital flow
+# --------------------------
+source /w/apps4/Cadence/XCELIUM2403/SETUP
+source /w/apps4/Cadence/XCELIUM2403_1/SETUP
+source /w/apps4/Cadence/XCELIUMML2403/SETUP
+source /w/apps4/Cadence/GENUS211/SETUP
+source /w/apps4/Cadence/INNOVUS211/SETUP
+source /w/apps4/Cadence/INNOVUSEXPORT21/SETUP
+source /w/apps4/Cadence/QUANTUS231/SETUP
+source /w/apps4/Cadence/CONFRML241/SETUP
+source /w/apps4/Cadence/PEGASUS232/SETUP
+source /w/apps4/Cadence/PEGASUSDFM241/SETUP
+
+# Cadence: HLS
+# ------------
+source /w/apps4/Cadence/STRATUS2401/SETUP
+
+# Cadence: DFT
+# ------------
+source /w/apps4/Cadence/MODUS231/SETUP
+
+# Cadence: AI-driven PPA optimization
+# -----------------------------------
+source /w/apps4/Cadence/CEREBRUS231/SETUP
+
+# Cadence: Chiplet/package
+# ------------------------
+source /w/apps4/Cadence/SIG3DEM19/SETUP
+
+# Cadence: PCB
+# ------------
+source /w/apps4/Cadence/SPB231/SETUP
+
+# Cadence: old (or PDK specific)
+# ------------------------------
+#source /w/apps4/Cadence/ASSURA41/SETUP
+#source /w/apps4/Cadence/PVS231/SETUP
+
+
+########################
+# Siemens/Mentor setup #
+########################
+
+source /w/apps4/Mentor/ModelSim/v2024.2-de/SETUP

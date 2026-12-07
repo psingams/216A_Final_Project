@@ -1,0 +1,18 @@
+Error   : VCD file does not exist. [VCD-1] [read_vcd]
+        : File is 'power_workload_base.vcd'.
+        : The file specified on the command line does not exist.
+Power Unit: uW
+PDB Frame : /stim#0/frame#0
+-------------------------------------------------------------------------------------------------
+Cells Pct_cells     Leakage    Internal   Switching       Total Lvl Instance                     
+-------------------------------------------------------------------------------------------------
+ 2611   100.00% 2.69551e+00 6.77239e+03 5.38262e+02 7.31335e+03   0 /Project_Top                 
+  735    28.15% 7.74152e-01 2.65582e+03 2.62219e+02 2.91882e+03   1 /Project_Top/u_fifo          
+  505    19.34% 5.70804e-01 1.39669e+03 3.04412e+01 1.42770e+03   1 /Project_Top/u_reg_file      
+  649    24.86% 7.37110e-01 1.14474e+03 9.97023e+01 1.24518e+03   1 /Project_Top/u_adder         
+  175     6.70% 2.57912e-01 9.73333e+02 1.14996e+02 1.08859e+03   1 /Project_Top/u_dispatcher    
+  166     6.36% 1.52834e-01 3.65521e+02 1.43022e+01 3.79977e+02   1 /Project_Top/u_resp_selector 
+  329    12.60% 1.74459e-01 1.75293e+02 1.41212e+00 1.76880e+02   1 /Project_Top/u_alu           
+  304    11.64% 1.62868e-01 1.59337e+02 8.08761e-01 1.60308e+02   2 /Project_Top/u_alu/u_lab2_alu
+   49     1.88% 2.65495e-02 5.86295e+01 1.38196e+01 7.24756e+01   1 /Project_Top/u_power_ctrl    
+-------------------------------------------------------------------------------------------------
