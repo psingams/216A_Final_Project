@@ -1,7 +1,7 @@
 `timescale 1ps/1ps
 `default_nettype none
 
-module tb_power_controller_optimized;
+module tb_power_controller;
     localparam integer WAKE_CYCLES = 10;
     reg clk;
     reg reset_n;
@@ -11,7 +11,7 @@ module tb_power_controller_optimized;
     // The ModelSim batch script checks this flag after simulation stops.
     reg test_passed;
 
-    power_controller_optimized #(.WAKE_CYCLES(WAKE_CYCLES)) dut (
+    power_controller #(.WAKE_CYCLES(WAKE_CYCLES)) dut (
         .clk(clk), .reset_n(reset_n), .wake_req(wake_req),
         .sleep_req(sleep_req), .fu_active(fu_active), .fu_waking(fu_waking)
     );
@@ -225,7 +225,7 @@ module tb_power_controller_optimized;
         if (WAKE_CYCLES < 1) fail("WAKE_CYCLES must be positive");
         if ($test$plusargs("vcd")) begin
             $dumpfile("power_controller.vcd");
-            $dumpvars(0, tb_power_controller_optimized);
+            $dumpvars(0, tb_power_controller);
         end
         $display("Power-block verification: WAKE_CYCLES=%0d seed=216A2026", WAKE_CYCLES);
 
@@ -342,7 +342,7 @@ module tb_power_controller_optimized;
             (busy_wakes == 0) || (invalid_wakes < 4) || (conflicts < 3))
             fail("Missing command/reset coverage");
         test_passed = 1'b1;
-        $display("PASS: optimized controller matches the reference; %0d checks", checked);
+        $display("PASS: power controller matches the reference; %0d checks", checked);
         $finish;
     end
 

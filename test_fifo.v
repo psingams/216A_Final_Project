@@ -50,7 +50,7 @@ initial begin
     $fdisplay(outfile,"rand2=%b",rand2);
     $fdisplay(outfile,"rand3=%b",rand3);
 
-    // Synchronous active-low reset
+    // Asynchronous active-low reset
     reset = 1'b0;
     push = 0;
     pop = 0;
@@ -59,7 +59,7 @@ initial begin
 
     if (data_out !== {WIDTH{1'b0}}) begin
         $fdisplay(outfile,
-            "ERROR: Synchronous reset failed, data=%b",data_out);
+            "ERROR: Reset failed, data=%b",data_out);
     end
 
     //Feed rand1

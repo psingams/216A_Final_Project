@@ -3,7 +3,9 @@
 //  - pop removes the oldest entry on the rising clock edge.
 //  - push is accepted when not full, or when a valid pop occurs on the same edge.
 //  - A pop while empty is ignored (internally masked).
-//  - Active-low synchronous reset (reset_n).
+//  - Asynchronous active-low reset (reset_n) clears pointers and count, so all
+//    pending requests are discarded. Storage is not reset: data_out is forced to
+//    zero while empty, and a slot is only read after it has been written.
 
 module sync_fifo #(
     parameter DEPTH = 3,
@@ -46,16 +48,22 @@ module sync_fifo #(
         end
     endfunction
 
+    // Storage: written only on an accepted push. No reset is needed (see above),
+    // so these flops stay plain enable flops.
     always @(posedge clk) begin
+        if (do_push)
+            mem[wr_ptr] <= data_in;
+    end
+
+    // Control state: asynchronous active-low reset, matching the spec's reset_n.
+    always @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             rd_ptr <= {PTR_W{1'b0}};
             wr_ptr <= {PTR_W{1'b0}};
             count  <= {CNT_W{1'b0}};
         end else begin
-            if (do_push) begin
-                mem[wr_ptr] <= data_in;
-                wr_ptr      <= next_ptr(wr_ptr);
-            end
+            if (do_push)
+                wr_ptr <= next_ptr(wr_ptr);
 
             if (do_pop)
                 rd_ptr <= next_ptr(rd_ptr);

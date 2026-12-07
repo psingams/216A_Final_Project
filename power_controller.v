@@ -1,7 +1,7 @@
 `timescale 1ps/1ps
 `default_nettype none
 
-module power_controller_optimized #(
+module power_controller #(
     parameter integer WAKE_CYCLES = 10
 ) (
     input  wire       clk,

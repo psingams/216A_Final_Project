@@ -1,6 +1,26 @@
 `timescale 1ps/1ps
 `default_nettype none
 
+// Design selection: compile with exactly one of +define+WORKLOAD_BASE (baseline,
+// full_adder_64_unopt.v) or +define+WORKLOAD_OPT (optimized, full_adder_64.v).
+// Each design writes its own manifest, VCD and CSV files so runs never overwrite
+// each other. With neither define, the macros below are undefined and vlog fails.
+`ifdef WORKLOAD_BASE
+  `define WL_TAG        "base"
+  `define WL_ADDER_RTL  "full_adder_64_unopt.v"
+  `define WL_MANIFEST   "power_workload_base.tcl"
+  `define WL_VCD        "power_workload_base.vcd"
+  `define WL_REQ_CSV    "power_requests_base.csv"
+  `define WL_RESP_CSV   "power_responses_base.csv"
+`elsif WORKLOAD_OPT
+  `define WL_TAG        "opt"
+  `define WL_ADDER_RTL  "full_adder_64.v"
+  `define WL_MANIFEST   "power_workload_opt.tcl"
+  `define WL_VCD        "power_workload_opt.vcd"
+  `define WL_REQ_CSV    "power_requests_opt.csv"
+  `define WL_RESP_CSV   "power_responses_opt.csv"
+`endif
+
 // Power workload, Verilog-2001. Same file and parameters for both designs.
 // FU encodings follow the project: ALU=0, ADD=1, REG=2.
 module tb_power_workload;
@@ -151,7 +171,7 @@ module tb_power_workload;
 
     initial begin
         // Invalidate any previous run immediately, including failed reruns.
-        manifest = $fopen("power_workload.tcl", "w");
+        manifest = $fopen(`WL_MANIFEST, "w");
         if (!manifest) fail("Cannot invalidate previous workload manifest");
         $fdisplay(manifest, "set MEAS_SUCCESS 0");
         $fclose(manifest);
@@ -180,8 +200,8 @@ module tb_power_workload;
                 addresses[i] = paired_reg_address;
             end
         end
-        requests_file = $fopen("power_requests.csv", "w");
-        responses_file = $fopen("power_responses.csv", "w");
+        requests_file = $fopen(`WL_REQ_CSV, "w");
+        responses_file = $fopen(`WL_RESP_CSV, "w");
         if (!requests_file || !responses_file) fail("Cannot open workload traces");
         $fdisplay(requests_file, "index,unit,opcode,a,b,addr,cin,write");
         $fdisplay(responses_file, "index,unit,data");
@@ -197,7 +217,7 @@ module tb_power_workload;
         reset_n = 1;
         start_ps = $time;
         measuring = 1;
-        $dumpfile("power_workload.vcd");
+        $dumpfile(`WL_VCD);
         $dumpvars(0, tb_power_workload.dut);
         drive_request(0);
         while (accepted < REQUESTS) begin
@@ -218,7 +238,7 @@ module tb_power_workload;
             fail("Expected exactly 100 accepted/completed requests per FU");
         $dumpflush;
         $fclose(requests_file); $fclose(responses_file);
-        manifest = $fopen("power_workload.tcl", "w");
+        manifest = $fopen(`WL_MANIFEST, "w");
         if (!manifest) fail("Cannot open successful workload manifest");
         $fdisplay(manifest, "# Generated only after successful workload completion.");
         $fdisplay(manifest, "set MEAS_SCHEMA 1");
@@ -236,10 +256,12 @@ module tb_power_workload;
         $fdisplay(manifest, "set MEAS_POLICY saturated_hold_until_accept_v1");
         $fdisplay(manifest, "set MEAS_ACTIVITY_KIND RTL_VCD");
         $fdisplay(manifest, "set MEAS_VCD_SCOPE tb_power_workload/dut");
-        $fdisplay(manifest, "set MEAS_VCD_FILE power_workload.vcd");
+        $fdisplay(manifest, "set MEAS_VCD_FILE %0s", `WL_VCD);
+        $fdisplay(manifest, "set MEAS_DESIGN_TAG %0s", `WL_TAG);
+        $fdisplay(manifest, "set MEAS_ADDER_RTL %0s", `WL_ADDER_RTL);
         $fclose(manifest);
-        $display("POWER_WORKLOAD_PASS completed=%0d cycles=%0d interval=[%0d,%0d] ps seed=%08h",
-            completed, elapsed_cycles, start_ps, end_ps, OPERAND_SEED);
+        $display("POWER_WORKLOAD_PASS design=%0s completed=%0d cycles=%0d interval=[%0d,%0d] ps seed=%08h",
+            `WL_TAG, completed, elapsed_cycles, start_ps, end_ps, OPERAND_SEED);
         $finish;
     end
 endmodule

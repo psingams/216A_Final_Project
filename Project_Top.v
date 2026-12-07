@@ -8,9 +8,11 @@
 //     - 3-entry x 139-bit synchronous request FIFO (sync_fifo)
 //     - Request dispatcher / arbiter (dispatcher)
 //     - Per-FU wake/sleep power controller with 10-cycle wake latency
-//       (power_controller_optimized)
+//       (power_controller)
 //     - 8-bit registered ALU wrapped with start/done protocol (alu_wrapper -> Lab2_ALU)
-//     - 64-bit Kogge-Stone adder with start/done protocol (adder_64)
+//     - 64-bit adder with start/done protocol (adder_64). The architecture is
+//       chosen at compile time by the adder file: full_adder_64_unopt.v
+//       (baseline, behavioral +) or full_adder_64.v (optimized, Kogge-Stone)
 //     - 16 x 16-bit register file (reg_file)
 //     - Output formatting & response capture logic (response_selector)
 ////////////////////////////////////////////////////////////////////////////////
@@ -124,7 +126,7 @@ module Project_Top (
         .resp_valid   (resp_valid)
     );
 
-    power_controller_optimized #(
+    power_controller #(
         .WAKE_CYCLES (10)
     ) u_power_ctrl (
         .clk       (clk),

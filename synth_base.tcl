@@ -1,554 +1,106 @@
 ################################################################################
-# CADENCE GENUS COMMON UI: BASELINE SYNTHESIS OF Project_Top
-# Place beside RTL; final power also requires the generated workload manifest/VCD.
+# Cadence Genus: BASELINE synthesis of Project_Top
+# Run beside the RTL after the power workload:  vsim -c -do run_power_workload_base.do
 ################################################################################
-
-set SCRIPT_DIR [file dirname [file normalize [info script]]]
-cd $SCRIPT_DIR
-set DESIGN_NAME Project_Top
-# Default: reports only, with a separate timing file per module. Enable for netlist exports.
-set WRITE_MAPPED_OUTPUTS 0
-set REPORT_DIR [file join $SCRIPT_DIR reports_base]
-set OUTPUT_DIR [file join $SCRIPT_DIR outputs_base]
-file mkdir $REPORT_DIR
+set DESIGN     Project_Top
+set REPORT_DIR reports_base
+set OUTPUT_DIR outputs_base
+file mkdir $REPORT_DIR $OUTPUT_DIR
 
 #------------------------------------------------------------------------------
-# 1. Technology Library: nominal TT corner from your latest Genus log
+# 1. Library: nominal TT corner (0.80 V, 25 C)
 #------------------------------------------------------------------------------
 set LIB_PATH /w/apps4/Synopsys/TSMC/CAD_TSMC-16-ADFP-FFC_Muse/Executable_Package/Collaterals/IP/stdcell/N16ADFP_StdCell/NLDM
-set LIB_SLOW [file join $LIB_PATH N16ADFP_StdCellss0p72v125c.lib]
-set LIB_FAST [file join $LIB_PATH N16ADFP_StdCellff0p88vm40c.lib]
-set LIB_TYPICAL [file join $LIB_PATH N16ADFP_StdCelltt0p8v25c.lib]
-set SELECTED_LIB $LIB_TYPICAL
-set CORNER_NOTE "TT, 0.80 V, 25 C"
-# SS and FF are defined for additional corner analysis; this is a single-corner run.
-if {![file isfile $SELECTED_LIB]} {error "Library not found: $SELECTED_LIB"}
-# This PDK needs sequential phase mapping for async preset/reset compatibility.
-# MAP-2 in the supplied log identifies an ALU bit requiring an async preset.
-# Must be set BEFORE loading the library; rerun in a fresh Genus process.
+# Needed to map the ALU flop with an async preset (MAP-2); set before loading the library.
 set_db lbr_seq_in_out_phase_opto true
 set_db init_lib_search_path $LIB_PATH
-set_db library [list $SELECTED_LIB]
+set_db library N16ADFP_StdCelltt0p8v25c.lib
 
 #------------------------------------------------------------------------------
-# 2. Read Verilog-2001 from this directory and elaborate
+# 2. RTL. Baseline adder = full_adder_64_unopt.v (behavioral +).
 #------------------------------------------------------------------------------
-# Exact synthesizable filenames from your directory listing.
-# The top-level module Project_Top is defined in Project_Top.v.
-set RTL_FILES {
-    Project_Top.v
-    dispatcher.v
-    fifo.v
-    full_adder_64_unopt.v
-    Lab2_ALU.v
-    power_controller.v
-    reg_file.v
-    response_selector.v
+set_db auto_ungroup none   ;# keep hierarchy for per-block reporting
+read_hdl -language v2001 {
+    Project_Top.v dispatcher.v fifo.v full_adder_64_unopt.v
+    Lab2_ALU.v power_controller.v reg_file.v response_selector.v
 }
-# Optional fallback: clear RTL_FILES above to select *.v automatically.
-if {[llength $RTL_FILES] == 0} {
-    foreach source [lsort [glob -nocomplain -directory $SCRIPT_DIR *.v]] {
-        set name [file tail $source]
-        if {![regexp -nocase {(^tb[_\.]|_tb\.v$|^test[_\.]|_test\.v$|testbench)} $name]} {
-            lappend RTL_FILES $source
-        }
-    }
-}
-if {[llength $RTL_FILES] == 0} {error "No synthesizable Verilog sources selected."}
-foreach source $RTL_FILES {
-    if {![file isfile $source]} {
-        error "RTL file not found: $source"
-    }
-}
-set_db init_hdl_search_path [list $SCRIPT_DIR]
-set_db auto_ungroup none
-read_hdl -language v2001 $RTL_FILES
-elaborate $DESIGN_NAME
-current_design $DESIGN_NAME
-check_design -all
+elaborate $DESIGN
+check_design -unresolved
 
 #------------------------------------------------------------------------------
-# 3. Clock-only constraints, matching your revised baseline script
+# 3. Constraints and boundary conditions (identical in the optimized script)
 #------------------------------------------------------------------------------
+#   Clock 600 ps, uncertainty 20 ps (580 ps logic budget), ideal clock.
+#   Course Lab 1 convention: no external I/O budget, drive or load, so
+#   input/output delay = 0 ps, ideal input transition, 0 fF output load.
+#   All I/O paths are therefore constrained to the clock period.
+#   No false or multicycle paths. reset_n is held at 1 by set_case_analysis
+#   AFTER synthesis only (step 5), so reset logic is not optimized away.
 set_time_unit -picoseconds
 set_load_unit -femtofarads
-set CLOCK_PERIOD_PS 600.0
-set CLOCK_UNCERTAINTY_PS 20.0
+create_clock -name sys_clk -period 600 -waveform {0 300} [get_ports clk]
+set_clock_uncertainty 20 [get_clocks sys_clk]
 
-create_clock -name sys_clk -period $CLOCK_PERIOD_PS \
-    -waveform [list 0 [expr {$CLOCK_PERIOD_PS / 2.0}]] [get_ports clk]
-set_clock_uncertainty $CLOCK_UNCERTAINTY_PS [get_clocks sys_clk]
-# No explicit input/output delays, input drive, clock slew or output loads.
-# Final I/O timing still requires the course lab boundary conditions.
-check_timing_intent -verbose
-
-#------------------------------------------------------------------------------
-# 4. Required simulation workload metadata (generated by tb_power_workload.v)
-#------------------------------------------------------------------------------
-# Final power evaluation requires VCD activity. Vectorless mode is DEBUG ONLY.
-set REQUIRE_SIMULATION_ACTIVITY 1
-set ACTIVITY_MANIFEST [file join $SCRIPT_DIR power_workload.tcl]
-set ACTIVITY_VCD ""
-set ACTIVITY_SCOPE ""
-set ACTIVITY_START_PS ""
-set ACTIVITY_END_PS ""
-set POWER_KIND VECTORLESS_DEBUG_NOT_FOR_SUBMISSION
-set POWER_EVALUATION_ERRORS 0
-set ANNOTATION_STATUS NOT_APPLICABLE_DEBUG
-if {$REQUIRE_SIMULATION_ACTIVITY} {
-    if {![file isfile $ACTIVITY_MANIFEST]} {
-        error "Run tb_power_workload first: missing $ACTIVITY_MANIFEST"
-    }
-    source $ACTIVITY_MANIFEST
-    foreach required {
-        MEAS_SCHEMA MEAS_SUCCESS MEAS_PERIOD_PS MEAS_START_PS MEAS_END_PS
-        MEAS_CYCLES MEAS_ACCEPTED MEAS_COMPLETED MEAS_ALU_COMPLETED
-        MEAS_ADD_COMPLETED MEAS_REG_COMPLETED MEAS_SEED_HEX MEAS_POLICY
-        MEAS_ACTIVITY_KIND MEAS_VCD_SCOPE MEAS_VCD_FILE
-    } {
-        if {![info exists $required]} {error "Incomplete workload metadata: $required"}
-    }
-    foreach numeric {
-        MEAS_SCHEMA MEAS_SUCCESS MEAS_PERIOD_PS MEAS_START_PS MEAS_END_PS
-        MEAS_CYCLES MEAS_ACCEPTED MEAS_COMPLETED MEAS_ALU_COMPLETED
-        MEAS_ADD_COMPLETED MEAS_REG_COMPLETED
-    } {
-        if {![string is integer -strict [set $numeric]]} {error "Noninteger workload metadata: $numeric"}
-    }
-    if {$MEAS_SCHEMA != 1 || $MEAS_SUCCESS != 1 || $MEAS_ACCEPTED != 300 ||
-        $MEAS_COMPLETED != 300 || $MEAS_ALU_COMPLETED != 100 ||
-        $MEAS_ADD_COMPLETED != 100 || $MEAS_REG_COMPLETED != 100} {
-        error "Power requires a successful workload with 300 completions, 100 per FU."
-    }
-    if {$MEAS_PERIOD_PS != 600 || $CLOCK_PERIOD_PS != 600.0 ||
-        $MEAS_START_PS != 3000 || $MEAS_CYCLES <= 0 ||
-        $MEAS_END_PS-$MEAS_START_PS != $MEAS_CYCLES*$MEAS_PERIOD_PS} {
-        error "Invalid measurement interval or operating period; require cycles * 600 ps."
-    }
-    if {![string equal -nocase $MEAS_SEED_HEX 216a2026] ||
-        $MEAS_POLICY ne "saturated_hold_until_accept_v1" ||
-        $MEAS_ACTIVITY_KIND ne "RTL_VCD" ||
-        $MEAS_VCD_SCOPE ne "tb_power_workload/dut" ||
-        $MEAS_VCD_FILE ne "power_workload.vcd"} {
-        error "Unexpected workload seed, requester policy or simulation methodology."
-    }
-    set ACTIVITY_VCD [file join $SCRIPT_DIR $MEAS_VCD_FILE]
-    set ACTIVITY_SCOPE $MEAS_VCD_SCOPE
-    set ACTIVITY_START_PS $MEAS_START_PS
-    set ACTIVITY_END_PS $MEAS_END_PS
-    if {![file isfile $ACTIVITY_VCD]} {error "VCD not found: $ACTIVITY_VCD"}
-    set POWER_KIND SIMULATION_RTL_VCD_NOMINAL_LIBRARY
-    set ANNOTATION_STATUS PENDING_NATIVE_COVERAGE_REPORT
-}
-# Open once. Activity-import diagnostics and final power stay in this one file.
-set report [open [file join $REPORT_DIR Project_Top.power] w]
-puts $report "POWER_MODE: $POWER_KIND"
-puts $report "Estimate class: nominal library at $CORNER_NOTE; no reduced-voltage scaling."
-close $report
+set DATA_INPUTS [get_ports {reset_n req_valid req_unit* req_opcode* req_a* req_b* req_addr* req_cin req_write}]
+set_input_delay -clock sys_clk 0 $DATA_INPUTS
+set_input_transition 0 $DATA_INPUTS
+set_output_delay -clock sys_clk 0 [all_outputs]
+set_load 0 [all_outputs]
 
 #------------------------------------------------------------------------------
-# 5. Baseline synthesis: normal medium effort, hierarchy preserved
+# 4. Synthesis: medium effort, hierarchy preserved
 #------------------------------------------------------------------------------
-set_db syn_generic_effort low
-set_db syn_map_effort low
-set_db syn_opt_effort low
-set_db leakage_power_effort low
+set_db syn_generic_effort   medium
+set_db syn_map_effort       medium
+set_db syn_opt_effort       medium
+set_db leakage_power_effort medium
 syn_generic
 syn_map
 syn_opt
 
-# Use activity on the final mapped design, before report_power. This measures
-# the completed mapped result; it does not run activity-driven synthesis passes.
-if {$REQUIRE_SIMULATION_ACTIVITY} {
-    set report [open [file join $REPORT_DIR Project_Top.power] a]
-    puts $report "\n===== MAPPED-DESIGN VCD IMPORT / ANNOTATION SUMMARY ====="
-    puts $report "VCD: $ACTIVITY_VCD; scope: $ACTIVITY_SCOPE"
-    puts $report "Measurement interval: $ACTIVITY_START_PS to $ACTIVITY_END_PS ps (reset excluded)."
-    close $report
-    # start/end use ps here: VCD timescale and SDC time unit are both 1 ps.
-    # Preserve native read_vcd annotation counts for coverage documentation.
-    # read_vcd does not accept shell-style redirection in Genus 21.19.
-    # The redirect wrapper captures output without passing >> as an argument.
-    redirect -append [file join $REPORT_DIR Project_Top.power] {
-        read_vcd -static -vcd_scope $ACTIVITY_SCOPE \
-            -start_time $ACTIVITY_START_PS -end_time $ACTIVITY_END_PS \
-            $ACTIVITY_VCD
-    }
+#------------------------------------------------------------------------------
+# 5. Analysis setup: reset case analysis, then simulation activity
+#------------------------------------------------------------------------------
+set_case_analysis 1 [get_ports reset_n]
+
+# Workload manifest: MEAS_START_PS / MEAS_END_PS bound the measurement (reset excluded).
+source power_workload_base.tcl
+# The read_vcd log includes the annotation-coverage table the spec asks for.
+redirect [file join $REPORT_DIR Project_Top.power] {
+    read_vcd -static -vcd_scope tb_power_workload/dut \
+        -start_time $MEAS_START_PS -end_time $MEAS_END_PS power_workload_base.vcd
 }
 
 #------------------------------------------------------------------------------
-# 6. Optional mapped outputs before reports
+# 6. Reports and outputs
 #------------------------------------------------------------------------------
-# Exports are optional; the default run writes only reports.
-if {$WRITE_MAPPED_OUTPUTS} {
-    file mkdir $OUTPUT_DIR
-    write_hdl > [file join $OUTPUT_DIR ${DESIGN_NAME}.vg]
-    write_sdf > [file join $OUTPUT_DIR ${DESIGN_NAME}.sdf]
-    write_sdc > [file join $OUTPUT_DIR ${DESIGN_NAME}.sdc]
-    write_db $DESIGN_NAME -to_file [file join $OUTPUT_DIR ${DESIGN_NAME}.db]
-}
-#------------------------------------------------------------------------------
-# 7. Requested PPA reports: area, delay, internal/switching/leakage power
-#------------------------------------------------------------------------------
-# Separate timing files per module; area, checks, resources and power stay consolidated.
-# Remove only obsolete report filenames generated by earlier script versions.
-# No recursive deletion, broad directory clearing, or user files are used here.
-foreach OLD_REPORT_NAME {
-    Project_Top.power_VECTORLESS Project_Top.power_ACTIVITY_INPUT
-    Project_Top.setup_timing Project_Top.hold_timing
-    Project_Top.recovery_timing Project_Top.removal_timing
-    Project_Top.unconstrained_timing Project_Top.qor Project_Top.messages
-    Project_Top.timing_intent Project_Top.clock_gating
-    elaborated.check_design timing_intent_initial.rpt
-    before_incremental.qor before_incremental.area run_settings.txt
-} {
-    set OLD_REPORT_PATH [file join $REPORT_DIR $OLD_REPORT_NAME]
-    if {[file isfile $OLD_REPORT_PATH]} {file delete $OLD_REPORT_PATH}
-}
-
-
-# Reporting helpers. These do not change the netlist or timing constraints.
-set MAIN_BLOCK_INSTANCES {u_adder u_alu u_reg_file u_fifo u_dispatcher u_power_ctrl}
-
-proc ppa_read_report {path} {
-    set handle [open $path r]
-    set contents [read $handle]
-    close $handle
-    return $contents
-}
-
-proc ppa_relative_name {object} {
-    # Common UI pin objects are strings such as pin:Project_Top/u_fifo/g1/Z.
-    set name $object
-    regsub {^(pin|hpin):} $name {} name
-    set name [string trimleft $name /]
-    set prefix "$::DESIGN_NAME/"
-    if {[string first $prefix $name] == 0} {
-        set name [string range $name [string length $prefix] end]
-    }
-    return $name
-}
-
-proc ppa_is_other {pin} {
-    set name [ppa_relative_name $pin]
-    foreach instance $::MAIN_BLOCK_INSTANCES {
-        if {[string first "$instance/" $name] == 0} {return 0}
-    }
-    return 1
-}
-
-proc ppa_append_unconstrained {path pins} {
-    set handle [open $path a]
-    puts $handle "\n===== UNCONSTRAINED PATHS (diagnostic; excluded from slide delay) ====="
-    puts $handle "No I/O delay constraints have been added. No paths here is a valid result."
-    close $handle
-    if {[llength $pins] == 0} {
-        report_timing -max_paths 20 -nworst 2 -hpins -unconstrained >> $path
-    } else {
-        report_timing -max_paths 20 -nworst 2 -hpins -unconstrained \
-            -through $pins >> $path
-    }
-}
-
-proc ppa_delay_values {path} {
-    set contents [ppa_read_report $path]
-    # Never silently substitute an unconstrained path for a constrained result.
-    set marker [string first {===== UNCONSTRAINED PATHS} $contents]
-    if {$marker >= 0} {set contents [string range $contents 0 [expr {$marker-1}]]}
-    set delay N/A
-    set slack N/A
-    regexp -line {^\s*Data Path:\s*[-+:=]+\s*([-+0-9.eE]+)} $contents unused delay
-    regexp -line {^\s*Slack:\s*[-+:=]+\s*([-+0-9.eE]+)} $contents unused slack
-    return [list $delay $slack]
-}
-
-
-proc ppa_write_workload_energy {} {
-    set total_power ""
-    foreach line [split [ppa_read_report [file join $::REPORT_DIR Project_Top.power]] \n] {
-        set fields [regexp -all -inline {\S+} $line]
-        if {[llength $fields] == 8 && [regexp {^[0-9.]+%$} [lindex $fields 1]] &&
-            [lindex $fields 7] eq "/$::DESIGN_NAME" &&
-            [string is double -strict [lindex $fields 5]]} {
-            set total_power [lindex $fields 5]
-            set leakage [lindex $fields 2]
-            set internal [lindex $fields 3]
-            set switching [lindex $fields 4]
-            break
-        }
-    }
-    if {$total_power eq ""} {error "No native root total power found (expected unit uW)."}
-    set duration_ps [expr {$::MEAS_END_PS-$::MEAS_START_PS}]
-    # uW * ps = 1e-18 J = 1e-6 pJ. Do not omit this unit conversion.
-    set energy_pj [expr {$total_power*$duration_ps*1.0e-6/$::MEAS_COMPLETED}]
-    set report [open [file join $::REPORT_DIR Project_Top.power] a]
-    puts $report "\n===== WORKLOAD AVERAGE POWER AND ENERGY ====="
-    puts $report "POWER_ESTIMATE_CLASS: NOMINAL_LIBRARY_RTL_ACTIVITY"
-    puts $report "CORNER: $::CORNER_NOTE"
-    puts $report "ACTIVITY_ANNOTATION_STATUS: $::ANNOTATION_STATUS"
-    puts $report "WORKLOAD_SEED_HEX: $::MEAS_SEED_HEX"
-    puts $report "REQUEST_POLICY: $::MEAS_POLICY"
-    puts $report "PERIOD_PS: $::MEAS_PERIOD_PS"
-    puts $report "MEASUREMENT_START_PS: $::MEAS_START_PS"
-    puts $report "MEASUREMENT_END_PS: $::MEAS_END_PS"
-    puts $report "MEASUREMENT_DURATION_PS: $duration_ps"
-    puts $report "ELAPSED_CYCLES: $::MEAS_CYCLES"
-    puts $report "ACCEPTED_REQUESTS: $::MEAS_ACCEPTED"
-    puts $report "COMPLETED_REQUESTS: $::MEAS_COMPLETED"
-    puts $report "ALU_ADD_REG_COMPLETED: $::MEAS_ALU_COMPLETED $::MEAS_ADD_COMPLETED $::MEAS_REG_COMPLETED"
-    puts $report "AVERAGE_INTERNAL_UW: $internal"
-    puts $report "AVERAGE_SWITCHING_UW: $switching"
-    puts $report "AVERAGE_LEAKAGE_UW: $leakage"
-    puts $report "AVERAGE_TOTAL_POWER_UW: $total_power"
-    puts $report [format {ENERGY_PER_COMPLETED_REQUEST_PJ: %.9f} $energy_pj]
-    puts $report "Formula: average_total_power_uW * duration_ps * 1e-6 / completed_requests."
-    puts $report "Activity is from RTL simulation; unmatched mapped nodes may use propagated/default activity."
-    puts $report "Review native coverage counts and use the same activity methodology for both designs."
-    puts $report "No reduced-voltage estimate is included. Treat leakage separately in any voltage model."
-    close $report
-}
-
-proc ppa_write_slide_summary {} {
-    set area [dict create]
-    set modules [dict create]
-    foreach line [split [ppa_read_report [file join $::REPORT_DIR Project_Top.area]] \n] {
-        set fields [regexp -all -inline {\S+} $line]
-        set instance [lindex $fields 0]
-        if {$instance eq $::DESIGN_NAME} {
-            if {[string is double -strict [lindex $fields 2]]} {
-                dict set area Total [lindex $fields 2]
-            }
-        } elseif {[lsearch -exact $::MAIN_BLOCK_INSTANCES $instance] >= 0} {
-            if {[string is double -strict [lindex $fields 3]]} {
-                dict set area $instance [lindex $fields 3]
-                dict set modules $instance [lindex $fields 1]
-            }
-        }
-    }
-    set power [dict create]
-    foreach line [split [ppa_read_report [file join $::REPORT_DIR Project_Top.power]] \n] {
-        set fields [regexp -all -inline {\S+} $line]
-        # The hierarchy report has Cells/Pct/Leakage/Internal/Switching/Total/Lvl/Instance.
-        if {[llength $fields] != 8 || ![regexp {^[0-9.]+%$} [lindex $fields 1]]} {continue}
-        set instance [lindex $fields 7]
-        if {![string is double -strict [lindex $fields 2]]} {continue}
-        if {$instance eq "/$::DESIGN_NAME"} {
-            dict set power Total [lrange $fields 2 4]
-        } elseif {[string first "/$::DESIGN_NAME/" $instance] == 0} {
-            set instance [string range $instance [expr {[string length $::DESIGN_NAME]+2}] end]
-            if {[lsearch -exact $::MAIN_BLOCK_INSTANCES $instance] >= 0} {
-                dict set power $instance [lrange $fields 2 4]
-            }
-        }
-    }
-    # Missing source rows are an error, never interpreted as zero.
-    foreach instance [concat Total $::MAIN_BLOCK_INSTANCES] {
-        if {![dict exists $area $instance] || ![dict exists $power $instance]} {
-            error "Cannot create slide table: missing area/power row '$instance'. Check native report formatting."
-        }
-    }
-    set other_area [dict get $area Total]
-    lassign [dict get $power Total] other_leak other_int other_switch
-    foreach instance $::MAIN_BLOCK_INSTANCES {
-        set other_area [expr {$other_area - [dict get $area $instance]}]
-        lassign [dict get $power $instance] leak internal switching
-        set other_leak [expr {$other_leak-$leak}]
-        set other_int [expr {$other_int-$internal}]
-        set other_switch [expr {$other_switch-$switching}]
-    }
-    dict set area Other_Logic $other_area
-    dict set power Other_Logic [list $other_leak $other_int $other_switch]
-    set handle [open [file join $::REPORT_DIR Project_Top.area] a]
-    puts $handle "\n===== SLIDE PPA SUMMARY ====="
-    puts $handle "Corner: $::CORNER_NOTE; power mode: $::POWER_KIND"
-    puts $handle "Delay_ps = DATA PATH of the FIRST constrained reported path for the scope."
-    puts $handle "This is a FULL THROUGH-PATH metric, ranked by slack; it can include other blocks."
-    puts $handle "It is NOT isolated block propagation delay, or a guaranteed maximum data delay."
-    puts $handle "Other Logic area/power = total minus six inclusive main blocks (rounded report values)."
-    puts $handle "Total delay uses the top-level path, never the sum of block delays."
-    puts $handle "Power Controller mapped module: [dict get $modules u_power_ctrl]"
-    puts $handle "Block,Area_um2,Delay_ps,Internal_uW,Switching_uW,Leakage_uW,Slack_ps"
-    foreach {label instance} {
-        Adder64 u_adder ALU8 u_alu REG16x16 u_reg_file FIFO u_fifo
-        Dispatcher u_dispatcher Power_Controller u_power_ctrl
-        Other_Logic Other_Logic Total Total
-    } {
-        set timing_label $label
-        if {$label eq "Total"} {set timing_label Project_Top}
-        lassign [ppa_delay_values [file join $::REPORT_DIR ${timing_label}.timing]] delay slack
-        lassign [dict get $power $instance] leak internal switching
-        puts $handle [format {%s,%.3f,%s,%.6f,%.6f,%.9f,%s} \
-            $label [dict get $area $instance] $delay $internal $switching $leak $slack]
-    }
-    close $handle
-    set handle [open [file join $::REPORT_DIR Project_Top.power] a]
-    puts $handle "\n===== OTHER LOGIC RESIDUAL (uW; total minus six main blocks) ====="
-    puts $handle [format {Leakage %.9f   Internal %.6f   Switching %.6f} \
-        $other_leak $other_int $other_switch]
-    puts $handle "Includes response selector and all remaining mapped top-level logic."
-    close $handle
-}
-
-report_area > [file join $REPORT_DIR Project_Top.area]
-check_design -all > [file join $REPORT_DIR Project_Top.check_design]
-report_gates > [file join $REPORT_DIR Project_Top.resources]
+report_area                        >  [file join $REPORT_DIR Project_Top.area]
+report_gates                       >  [file join $REPORT_DIR Project_Top.resources]
+check_design -all                  >  [file join $REPORT_DIR Project_Top.check_design]
 report_power -by_hierarchy -unit uW >> [file join $REPORT_DIR Project_Top.power]
-set report [open [file join $REPORT_DIR Project_Top.power] a]
-puts $report "\nPOWER_MODE: $POWER_KIND (check activity annotation before final power evaluation)"
-close $report
 report_timing -max_paths 20 -nworst 2 > [file join $REPORT_DIR Project_Top.timing]
-set BLOCK_TIMING_REPORT_ERRORS 0
-if {[catch {
-    ppa_append_unconstrained [file join $REPORT_DIR Project_Top.timing] {}
-} TOP_UNCONSTRAINED_ERROR]} {
-    puts "WARNING: Top-level unconstrained report failed: $TOP_UNCONSTRAINED_ERROR"
-    incr BLOCK_TIMING_REPORT_ERRORS
-}
+check_timing_intent -verbose       >  [file join $REPORT_DIR Project_Top.timing_intent]
+write_hdl > [file join $OUTPUT_DIR ${DESIGN}.vg]
+write_sdc > [file join $OUTPUT_DIR ${DESIGN}.sdc]
 
-# Parent scopes are non-overlapping; do not also count u_alu/u_lab2_alu.
-foreach {BLOCK_LABEL INSTANCE_NAME} {
-    Adder64            u_adder
-    ALU8               u_alu
-    REG16x16           u_reg_file
-    FIFO               u_fifo
-    Dispatcher         u_dispatcher
-    Power_Controller   u_power_ctrl
-    Response_Selector  u_resp_selector
-} {
-    set BLOCK_INSTANCE [get_db hinsts $INSTANCE_NAME]
-    if {[llength $BLOCK_INSTANCE] != 1} {
-        error "Expected one hierarchy instance '$INSTANCE_NAME'; found [llength $BLOCK_INSTANCE]."
-    }
-    set report [open [file join $REPORT_DIR Project_Top.power] a]
-    puts $report "\n===== BLOCK: $BLOCK_LABEL | INSTANCE: $INSTANCE_NAME ====="
-    close $report
-    # A hierarchical instance is valid for report_power -inst.
-    report_power -inst $BLOCK_INSTANCE -unit uW >> [file join $REPORT_DIR Project_Top.power]
-
-    # A hierarchical instance is NOT a valid report_timing -from startpoint
-    # in Genus 21.19. Select actual boundary/leaf PINS as through points instead.
-    # Leaf pins also cover internal register paths that do not cross a boundary.
-    set BLOCK_PINS [concat \
-        [get_db hpins ${INSTANCE_NAME}/*] \
-        [get_db pins ${INSTANCE_NAME}/*]]
-    if {[llength $BLOCK_PINS] == 0} {
-        # Accommodate sessions that qualify object names with the design name.
-        set BLOCK_PINS [concat \
-            [get_db hpins ${DESIGN_NAME}/${INSTANCE_NAME}/*] \
-            [get_db pins ${DESIGN_NAME}/${INSTANCE_NAME}/*]]
-    }
-    set BLOCK_TIMING_FILE [file join $REPORT_DIR ${BLOCK_LABEL}.timing]
-    set report [open $BLOCK_TIMING_FILE w]
-    puts $report "\n===== BLOCK: $BLOCK_LABEL | INSTANCE: $INSTANCE_NAME ====="
-    puts $report "Full data paths through this block's actual pins; inspect in-block delay attribution."
-    puts $report "Outside logic can be included: this is not automatic isolated block delay."
-    close $report
-
-    if {[llength $BLOCK_PINS] == 0} {
-        set BLOCK_REPORT_ERROR "No boundary/leaf pins found for $INSTANCE_NAME; block delay is unavailable, not zero."
-        incr BLOCK_TIMING_REPORT_ERRORS
-    } elseif {[catch {
-        report_timing -max_paths 20 -nworst 2 -hpins \
-            -through $BLOCK_PINS >> $BLOCK_TIMING_FILE
-        ppa_append_unconstrained $BLOCK_TIMING_FILE $BLOCK_PINS
-    } BLOCK_REPORT_ERROR]} {
-        incr BLOCK_TIMING_REPORT_ERRORS
-    } else {
-        continue
-    }
-    puts "WARNING: $BLOCK_REPORT_ERROR"
-    set report [open $BLOCK_TIMING_FILE a]
-    puts $report "BLOCK TIMING REPORT INCOMPLETE: $BLOCK_REPORT_ERROR"
-    close $report
-}
-
-
-# All mapped leaf pins OUTSIDE the six main block subtrees define Other Logic.
-# This includes u_resp_selector plus top-level glue and optional inserted cells.
-# String-prefix tests avoid Tcl glob interpretation of bus brackets in pin names.
-set OTHER_PINS {}
-foreach PIN [get_db pins] {
-    if {[ppa_is_other $PIN]} {lappend OTHER_PINS $PIN}
-}
-set OTHER_PINS [lsort -unique $OTHER_PINS]
-set OTHER_TIMING_FILE [file join $REPORT_DIR Other_Logic.timing]
-set report [open $OTHER_TIMING_FILE w]
-puts $report "===== BLOCK: Other_Logic | SCOPE: response selector plus top-level glue ====="
-puts $report "Excluded main block subtrees: $MAIN_BLOCK_INSTANCES"
-puts $report "Selected mapped leaf pins: [llength $OTHER_PINS]"
-puts $report "Full paths through at least one Other Logic pin; outside logic can be included."
-puts $report "Use the same full through-path definition for all slide delay rows."
-close $report
-if {[llength $OTHER_PINS] == 0} {
-    set report [open $OTHER_TIMING_FILE a]
-    puts $report "No Other Logic leaf pins found; delay unavailable, not zero."
-    close $report
-    incr BLOCK_TIMING_REPORT_ERRORS
-} elseif {[catch {
+# Block delay = worst full path through the block's pins (can include logic
+# outside the block); it is not an isolated block delay.
+set BLOCKS {Adder64 u_adder ALU8 u_alu REG16x16 u_reg_file FIFO u_fifo
+            Dispatcher u_dispatcher Power_Controller u_power_ctrl}
+foreach {label inst} $BLOCKS {
     report_timing -max_paths 20 -nworst 2 -hpins \
-        -through $OTHER_PINS >> $OTHER_TIMING_FILE
-    ppa_append_unconstrained $OTHER_TIMING_FILE $OTHER_PINS
-} OTHER_ERROR]} {
-    set report [open $OTHER_TIMING_FILE a]
-    puts $report "OTHER LOGIC TIMING REPORT INCOMPLETE: $OTHER_ERROR"
-    close $report
-    puts "WARNING: $OTHER_ERROR"
-    incr BLOCK_TIMING_REPORT_ERRORS
+        -through [concat [get_db hpins $inst/*] [get_db pins $inst/*]] \
+        > [file join $REPORT_DIR $label.timing]
 }
 
-
-# Final activity annotation and workload energy are kept in the power report.
-if {$REQUIRE_SIMULATION_ACTIVITY} {
-    set report [open [file join $REPORT_DIR Project_Top.power] a]
-    puts $report "\n===== FINAL ACTIVITY ANNOTATION COVERAGE ====="
-    puts $report "Distinguish asserted simulation activity from computed/default activity below."
-    close $report
-    if {[catch {
-        if {[llength [info commands report_sdb_annotation]] == 0} {
-            error "report_sdb_annotation unavailable; inspect its help and the captured VCD import summary."
-        }
-        redirect -append [file join $REPORT_DIR Project_Top.power] {
-            report_sdb_annotation
-        }
-    } COVERAGE_ERROR]} {
-        set ANNOTATION_STATUS INCOMPLETE
-        set report [open [file join $REPORT_DIR Project_Top.power] a]
-        puts $report "COVERAGE INCOMPLETE: $COVERAGE_ERROR"
-        close $report
-        puts "WARNING: $COVERAGE_ERROR"
-        incr POWER_EVALUATION_ERRORS
-    } else {
-        set ANNOTATION_STATUS NATIVE_REPORT_RECORDED_REVIEW_COUNTS
-    }
-    if {[catch {ppa_write_workload_energy} ENERGY_ERROR]} {
-        set report [open [file join $REPORT_DIR Project_Top.power] a]
-        puts $report "ENERGY SUMMARY INCOMPLETE: $ENERGY_ERROR"
-        close $report
-        puts "WARNING: $ENERGY_ERROR"
-        incr POWER_EVALUATION_ERRORS
+# Other Logic = every mapped pin outside the six blocks (response selector + glue).
+set OTHER_PINS {}
+foreach pin [get_db pins] {
+    if {![regexp {^pin:Project_Top/(u_adder|u_alu|u_reg_file|u_fifo|u_dispatcher|u_power_ctrl)/} $pin]} {
+        lappend OTHER_PINS $pin
     }
 }
+report_timing -max_paths 20 -nworst 2 -hpins -through $OTHER_PINS \
+    > [file join $REPORT_DIR Other_Logic.timing]
 
-# Keep the slide table inside an existing report; no separate CSV/report file.
-if {[catch {ppa_write_slide_summary} SUMMARY_ERROR]} {
-    set report [open [file join $REPORT_DIR Project_Top.area] a]
-    puts $report "\nSLIDE SUMMARY INCOMPLETE: $SUMMARY_ERROR"
-    close $report
-    puts "WARNING: $SUMMARY_ERROR"
-    incr BLOCK_TIMING_REPORT_ERRORS
-}
-
-check_timing_intent -verbose
-
-puts "GENUS BASELINE RUN FINISHED: $DESIGN_NAME"
-puts "Clock: $CLOCK_PERIOD_PS ps; uncertainty: $CLOCK_UNCERTAINTY_PS ps"
-puts "Library corner: $CORNER_NOTE; power mode: $POWER_KIND"
-puts "Review design checks, timing, and activity coverage in $REPORT_DIR"
-if {$BLOCK_TIMING_REPORT_ERRORS > 0 || $POWER_EVALUATION_ERRORS > 0} {
-    puts "SYNTHESIS COMPLETED, BUT $BLOCK_TIMING_REPORT_ERRORS TIMING/SUMMARY AND $POWER_EVALUATION_ERRORS POWER STEP(S) ARE INCOMPLETE."
-    if {$WRITE_MAPPED_OUTPUTS} {puts "Mapped outputs were saved in $OUTPUT_DIR"}
-    puts "Review the module .timing files and Project_Top.power; incomplete measurements must not be submitted."
-    exit 1
-}
 exit
-
